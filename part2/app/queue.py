@@ -1,6 +1,25 @@
-"""File-based FIFO queue."""
+"""File-based FIFO queue with interprocess locking."""
 
+import fcntl
+import os
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
+
+
+@contextmanager
+def queue_lock(path: Path):
+    """Acquire an exclusive lock on a stable lock file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_suffix(".lock")
+
+    with lock_path.open("a+b") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def join(path: str | Path, name: str) -> int:
@@ -19,35 +38,52 @@ def join(path: str | Path, name: str) -> int:
 
     path = Path(path)
 
-    if path.exists():
-        names = path.read_text(encoding="utf-8").splitlines()
-    else:
-        names = []
+    with queue_lock(path):
+        if path.exists():
+            names = path.read_text(encoding="utf-8").splitlines()
+        else:
+            names = []
 
-    path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as file:
+            file.write(clean_name + "\n")
 
-    with path.open("a", encoding="utf-8") as file:
-        file.write(clean_name + "\n")
-
-    return len(names) + 1
+        return len(names) + 1
 
 
 def take(path: str | Path) -> str:
-    """Remove and return the first name in the queue."""
+    """Remove and return the first name atomically."""
     path = Path(path)
 
-    if not path.exists():
-        raise LookupError("empty")
+    with queue_lock(path):
+        if not path.exists():
+            raise LookupError("empty")
 
-    names = path.read_text(encoding="utf-8").splitlines()
+        names = path.read_text(encoding="utf-8").splitlines()
 
-    if not names:
-        raise LookupError("empty")
+        if not names:
+            raise LookupError("empty")
 
-    first_name = names.pop(0)
+        first_name = names.pop(0)
+        temporary_path = None
 
-    remaining = "".join(name + "\n" for name in names)
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=path.parent,
+                prefix=".queue-",
+                suffix=".tmp",
+                delete=False,
+            ) as temporary:
+                temporary_path = Path(temporary.name)
+                temporary.writelines(
+                    name + "\n" for name in names
+                )
 
-    path.write_text(remaining, encoding="utf-8")
+            os.replace(temporary_path, path)
 
-    return first_name
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
+
+        return first_name

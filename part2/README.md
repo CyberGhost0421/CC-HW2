@@ -103,8 +103,61 @@ docker compose up -d app
 Do not remove the named volume unless you intend to delete
 the stored queue data.
 
-## Current limitations
+## Multiple application replicas
 
-The initial file-based queue is not safe for concurrent
-access by multiple application replicas. This issue will
-be addressed using file locking and atomic file replacement.
+The final Compose configuration runs the queue service
+behind an Nginx reverse proxy.
+
+Start three application replicas:
+
+```bash
+docker compose up -d --build --scale app=3 app
+docker compose up -d --scale app=3
+docker compose ps
+```
+
+Nginx distributes requests between the application replicas
+using Docker's internal DNS and round-robin load balancing.
+
+Only the proxy publishes a host port.
+
+Restart the proxy after recreating or scaling app replicas:
+
+```bash
+docker compose restart proxy
+```
+
+## Concurrent access
+
+All application replicas share the same queue-data volume.
+
+The queue uses fcntl.flock with an exclusive lock on a
+separate queue.lock file. The lock protects the entire
+read-modify-write operation.
+
+The take operation writes the updated queue to a unique
+temporary file and atomically replaces the original file
+using os.replace.
+
+File locking requires a Linux environment. Do not delete
+or replace the lock file while the service is running.
+
+## Concurrency tests
+
+Use an initially empty queue dedicated to testing.
+
+Run 200 concurrent join requests and drain the queue:
+
+```bash
+python tools/concurrent_join.py --url http://localhost:8000 --drain
+```
+
+To test concurrent removal, start with an empty queue,
+populate it without draining, and run:
+
+```bash
+python tools/concurrent_join.py --url http://localhost:8000
+python tools/concurrent_next.py --url http://localhost:8000
+```
+
+Do not automatically retry mutating requests after timeouts.
