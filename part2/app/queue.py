@@ -22,8 +22,8 @@ def queue_lock(path: Path):
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
-def join(path: str | Path, name: str) -> int:
-    """Append a name and return the new queue length."""
+def validate_name(name: str) -> str:
+    """Validate and normalize a queue entry."""
     if not isinstance(name, str):
         raise TypeError("invalid name")
 
@@ -35,6 +35,13 @@ def join(path: str | Path, name: str) -> int:
         or name.splitlines() != [name]
     ):
         raise ValueError("invalid name")
+
+    return clean_name
+
+
+def join(path: str | Path, name: str) -> int:
+    """Append a name and return the new queue length."""
+    clean_name = validate_name(name)
 
     path = Path(path)
 

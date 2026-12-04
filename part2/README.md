@@ -161,3 +161,84 @@ python tools/concurrent_next.py --url http://localhost:8000
 ```
 
 Do not automatically retry mutating requests after timeouts.
+
+## Bonus 1: Redis backend
+
+The original file-based queue remains available.
+
+A separate Compose configuration provides a Redis-based
+implementation with three application replicas.
+
+Stop the file-based environment before starting Redis:
+
+```bash
+docker compose down
+```
+
+Start the Redis database and wait for it to become healthy:
+
+```bash
+docker compose -p lab-redis -f compose.redis.yaml up -d --wait db
+```
+
+Build and start three application replicas and the proxy:
+
+```bash
+docker compose -p lab-redis -f compose.redis.yaml up -d --build --scale app=3 app
+docker compose -p lab-redis -f compose.redis.yaml up -d --no-deps --force-recreate proxy
+```
+
+The API remains available at http://localhost:8000.
+
+### Redis configuration
+
+- REDIS_HOST: Redis service name (db)
+- REDIS_PORT: Internal Redis port (6379)
+- REDIS_QUEUE_KEY: Queue list key (lab:queue)
+
+Redis is not published directly to the host.
+
+The RPUSH command atomically adds an entry and returns
+the new queue length. LPOP atomically removes the first
+entry. No application-level file lock is required.
+
+### Persistence
+
+Redis uses AOF persistence with appendfsync everysec.
+
+The database stores its persistent data in a named Docker
+volume. An unexpected crash may result in losing roughly
+one second of recent changes.
+
+### Redis tests
+
+Run each test against an initially empty test queue:
+
+```bash
+python tools/test_redis_api.py
+python tools/concurrent_join.py --url http://localhost:8000 --drain
+```
+
+To test concurrent removal, populate an empty queue and run:
+
+```bash
+python tools/concurrent_join.py --url http://localhost:8000
+python tools/concurrent_next.py --url http://localhost:8000
+```
+
+### Return to the original backend
+
+Stop the Redis environment without removing its volume:
+
+```bash
+docker compose -p lab-redis -f compose.redis.yaml down
+```
+
+Start the original file-based environment:
+
+```bash
+docker compose up -d --build --scale app=3 app
+docker compose up -d --scale app=3
+```
+
+Both environments use separate persistent volumes.

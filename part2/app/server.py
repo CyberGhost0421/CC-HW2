@@ -8,11 +8,22 @@ from pathlib import Path
 from app.queue import join, take
 
 
+class BackendUnavailable(Exception):
+    """The queue backend is temporarily unavailable."""
+
+
 class QueueHTTPServer(HTTPServer):
     request_queue_size = 256
 
 
-def serve(host: str, port: int, data_dir: str) -> None:
+def serve(
+    host: str,
+    port: int,
+    data_dir: str,
+    *,
+    join_queue=join,
+    take_queue=take,
+) -> None:
     """Run the HTTP server until the process is stopped."""
     queue_path = Path(data_dir) / "queue.txt"
 
@@ -62,7 +73,11 @@ def serve(host: str, port: int, data_dir: str) -> None:
                 if not isinstance(payload, dict):
                     raise TypeError("invalid body")
 
-                ticket = join(queue_path, payload.get("name"))
+                ticket = join_queue(queue_path, payload.get("name"))
+
+            except BackendUnavailable:
+                self.respond(503, "backend unavailable")
+                return
 
             except (ValueError, TypeError):
                 self.respond(400, "invalid name")
@@ -72,7 +87,11 @@ def serve(host: str, port: int, data_dir: str) -> None:
 
         def handle_next(self) -> None:
             try:
-                name = take(queue_path)
+                name = take_queue(queue_path)
+
+            except BackendUnavailable:
+                self.respond(503, "backend unavailable")
+                return
 
             except LookupError:
                 self.respond(404, "empty")
