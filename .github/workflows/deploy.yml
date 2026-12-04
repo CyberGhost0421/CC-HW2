@@ -1,0 +1,83 @@
+name: Manual Pages Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Git tag to deploy
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    env:
+      VERSION: ${{ inputs.tag }}
+
+    steps:
+      - name: Checkout requested tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+
+      - name: Validate selected tag
+        run: |
+          git show-ref --verify --quiet "refs/tags/$VERSION"
+
+          TAG_COMMIT=$(git rev-parse "refs/tags/$VERSION^{commit}")
+
+          CHECKOUT_COMMIT=$(git rev-parse HEAD)
+
+          test "$TAG_COMMIT" = "$CHECKOUT_COMMIT"
+
+          echo "Deploying tag: $VERSION"
+          echo "Commit: $TAG_COMMIT"
+
+      - name: Replace version placeholder
+        run: |
+          python3 - <<'PY'
+          import html
+          import os
+          from pathlib import Path
+
+          path = Path("part2/site/index.html")
+          source = path.read_text(encoding="utf-8")
+
+          assert "__VERSION__" in source
+
+          version = html.escape(os.environ["VERSION"])
+
+          path.write_text(
+              source.replace("__VERSION__", version),
+              encoding="utf-8"
+          )
+          PY
+
+          cat part2/site/index.html
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: part2/site/
+
+      - name: Deploy selected version
+        uses: actions/deploy-pages@v4
+        id: deployment
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
