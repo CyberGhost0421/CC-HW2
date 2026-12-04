@@ -4,6 +4,7 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from time import perf_counter
 
 from app.queue import join, take
 
@@ -23,31 +24,64 @@ def serve(
     *,
     join_queue=join,
     take_queue=take,
+    metrics=None,
 ) -> None:
     """Run the HTTP server until the process is stopped."""
     queue_path = Path(data_dir) / "queue.txt"
 
     class Handler(BaseHTTPRequestHandler):
 
-        def respond(self, status: int, message: str) -> None:
+        def respond(
+            self,
+            status: int,
+            message: str,
+            content_type: str = "text/plain; charset=utf-8",
+        ) -> None:
+            self.response_status = status
             body = message.encode("utf-8")
 
             self.send_response(status)
             self.send_header(
                 "Content-Type",
-                "text/plain; charset=utf-8",
+                content_type,
             )
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
+        def measure(self, handler) -> None:
+            self.response_status = 500
+            started = perf_counter()
+
+            try:
+                handler()
+            finally:
+                if metrics is not None:
+                    metrics.record_http(
+                        self.command,
+                        self.path,
+                        self.response_status,
+                        perf_counter() - started,
+                    )
+
         def do_GET(self) -> None:
+            if metrics is not None and self.path == "/metrics":
+                body, content_type = metrics.render()
+                self.respond(200, body, content_type)
+                return
+
+            self.measure(self.handle_get)
+
+        def handle_get(self) -> None:
             if self.path == "/health":
                 self.respond(200, "ok")
             else:
                 self.respond(404, "not found")
 
         def do_POST(self) -> None:
+            self.measure(self.handle_post)
+
+        def handle_post(self) -> None:
             if self.path == "/join":
                 self.handle_join()
 

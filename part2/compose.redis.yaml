@@ -40,5 +40,25 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
 
+  db-exporter:
+    image: oliver006/redis_exporter:v1.99.0-alpine
+    environment:
+      REDIS_ADDR: "redis://${REDIS_HOST:-db}:${REDIS_PORT:-6379}"
+      REDIS_EXPORTER_CONNECTION_TIMEOUT: "2s"
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=24h
+      - --storage.tsdb.retention.size=256MB
+    ports:
+      - "127.0.0.1:${PROM_PORT:-9090}:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
 volumes:
   redis-data:
+  prometheus-data:

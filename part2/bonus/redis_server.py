@@ -1,13 +1,17 @@
-"""Run the queue HTTP API using Redis."""
+"""Run the Redis queue with Prometheus instrumentation."""
 
 import os
 
 from app.server import serve
+from bonus.monitoring import Metrics
 from bonus.redis_backend import RedisQueue
 
 
 def main() -> None:
     backend = RedisQueue()
+    metrics = Metrics(backend)
+
+    backend.observer = metrics.observe_db
 
     serve(
         "0.0.0.0",
@@ -15,6 +19,7 @@ def main() -> None:
         os.environ.get("DATA_DIR", "/data"),
         join_queue=backend.join,
         take_queue=backend.take,
+        metrics=metrics,
     )
 
 

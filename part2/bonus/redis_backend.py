@@ -15,6 +15,7 @@ class RedisQueue:
     """Store queue entries in a shared Redis list."""
 
     def __init__(self):
+        self.observer = None
         self.key = os.environ.get(
             "REDIS_QUEUE_KEY", "lab:queue"
         )
@@ -29,12 +30,20 @@ class RedisQueue:
             retry_on_timeout=False,
         )
 
+    def execute(self, operation, function, *args):
+        if self.observer is None:
+            return function(*args)
+
+        return self.observer(operation, function, *args)
+
     def join(self, _path, name: str) -> int:
         """Atomically append and return the queue length."""
         clean_name = validate_name(name)
 
         try:
-            return self.client.rpush(self.key, clean_name)
+            return self.execute(
+                "rpush", self.client.rpush, self.key, clean_name
+            )
         except RedisError as error:
             raise BackendUnavailable(
                 "Redis operation failed"
@@ -43,7 +52,7 @@ class RedisQueue:
     def take(self, _path) -> str:
         """Atomically remove the first queue entry."""
         try:
-            name = self.client.lpop(self.key)
+            name = self.execute("lpop", self.client.lpop, self.key)
         except RedisError as error:
             raise BackendUnavailable(
                 "Redis operation failed"
@@ -57,7 +66,7 @@ class RedisQueue:
     def length(self) -> int:
         """Read the current queue length."""
         try:
-            return self.client.llen(self.key)
+            return self.execute("llen", self.client.llen, self.key)
         except RedisError as error:
             raise BackendUnavailable(
                 "Redis operation failed"
