@@ -25,7 +25,7 @@ def queue_lock(path: Path):
 def join(path: str | Path, name: str) -> int:
     """Append a name and return the new queue length."""
     if not isinstance(name, str):
-        raise ValueError("invalid name")
+        raise TypeError("invalid name")
 
     clean_name = name.strip()
 

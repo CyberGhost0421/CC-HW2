@@ -60,7 +60,7 @@ def serve(host: str, port: int, data_dir: str) -> None:
                 )
 
                 if not isinstance(payload, dict):
-                    raise ValueError("invalid body")
+                    raise TypeError("invalid body")
 
                 ticket = join(queue_path, payload.get("name"))
 
