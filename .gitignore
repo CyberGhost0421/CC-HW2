@@ -1,0 +1,29 @@
+# Environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Docker experiments
+*.tar
+leaky-layers/
+safe-layers/
+
+# Runtime data
+queue.txt
+queue.lock
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
